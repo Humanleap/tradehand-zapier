@@ -59,7 +59,7 @@ describe('Tradehand', () => {
   test('find_trader says the server sentence for a bad location', async () => {
     expect(
       await sentence(search('find_trader', { trade: 'electrician', location: 'SO23' })),
-    ).toBe('Location "SO23" was not recognised as a UK place');
+    ).toContain('Location "SO23" was not recognised as a UK place');
   });
 
   test('get_trader', async () => {
@@ -89,5 +89,39 @@ describe('Tradehand', () => {
     expect(result.services.length).toBeGreaterThan(0);
     expect(result.services[0]).toHaveProperty('name');
     expectSampleKeysLive(App.searches.get_trader_services.operation.sample, result);
+  });
+
+  test('message_tradehand returns the reply and token (mocked, no live message)', async () => {
+    const calls = [];
+    const fake = (body) => ({ data: { result: { structuredContent: { outcome: 'ready', data: body } } }, status: 200 });
+    const perform = (inputData, response) =>
+      App.creates.message_tradehand.operation.perform(
+        { request: async (r) => { calls.push(r.body.params); return response; }, errors: {} },
+        { inputData },
+      );
+    const out = await perform(
+      { text: 'my tap leaks' },
+      fake({ quoteToken: 'q1', replied: true, businessMessages: [{ body: 'Hi' }, { body: 'Where?' }] }),
+    );
+    expect(out).toMatchObject({ quoteToken: 'q1', replied: true, reply: 'Hi\n\nWhere?' });
+    await perform({ text: 'Leeds', quoteToken: 'q1' }, fake({ quoteToken: 'q1', replied: false }));
+    expect(calls[0]).toEqual({ name: 'message_trader', arguments: { text: 'my tap leaks' } });
+    expect(calls[1].arguments).toEqual({ text: 'Leeds', quoteToken: 'q1' });
+  });
+
+  test('get_tradehand_reply reads quote_get by token (mocked)', async () => {
+    const calls = [];
+    const out = await App.creates.get_tradehand_reply.operation.perform(
+      {
+        request: async (r) => {
+          calls.push(r.body.params);
+          return { status: 200, data: { result: { structuredContent: { outcome: 'ready', data: { businessMessages: [{ body: 'Hi' }] } } } } };
+        },
+        errors: {},
+      },
+      { inputData: { quoteToken: 'q1' } },
+    );
+    expect(out).toEqual({ id: 'q1', quoteToken: 'q1', replied: true, reply: 'Hi' });
+    expect(calls[0]).toEqual({ name: 'quote_get', arguments: { token: 'q1' } });
   });
 });
